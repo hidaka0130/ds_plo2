@@ -7,7 +7,9 @@ authors = [
     { name = "“hidaka0130”", email = "“s2622059@stu.musashino-u.ac.jp”" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "flet>=1.1.3",
+]
 
 [project.scripts]
 ds-plo2 = "ds_plo2:main"
