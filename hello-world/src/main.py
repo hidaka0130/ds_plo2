@@ -14,8 +14,6 @@ UNIT_CATEGORIES = {
     "温度": ["℃", "K"],
 }
 
-SCIENTIFIC_BUTTONS = ["sin", "cos", "tan", "x²", "√x", "log", "ln"]
-
 
 def convert_unit(value: float, category: str, from_unit: str, to_unit: str) -> float:
     if from_unit == to_unit:
@@ -52,11 +50,9 @@ def convert_unit(value: float, category: str, from_unit: str, to_unit: str) -> f
 
 def apply_scientific_func(func_name: str, x: float) -> float:
     if func_name == "sin":
-        # 180度などの微小浮動小数点誤差を丸める
         val = math.sin(math.radians(x))
         return 0.0 if abs(val) < 1e-12 else val
     if func_name == "cos":
-        # 90度などの微小浮動小数点誤差を丸める
         val = math.cos(math.radians(x))
         return 0.0 if abs(val) < 1e-12 else val
     if func_name == "tan":
@@ -126,6 +122,13 @@ class CalculatorApp(ft.Container):
             color=ft.Colors.GREY_400,
             size=12,
         )
+        # 計算式を表示するテキスト
+        self.expression = ft.Text(
+            value="",
+            color=ft.Colors.GREY_400,
+            size=15,
+        )
+        # 現在の入力値・計算結果を表示するテキスト
         self.result = ft.Text(
             value="0",
             color=ft.Colors.WHITE,
@@ -261,9 +264,13 @@ class CalculatorApp(ft.Container):
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 ),
-                ft.Row(
-                    controls=[self.result],
-                    alignment=ft.MainAxisAlignment.END,
+                ft.Column(
+                    spacing=2,
+                    horizontal_alignment=ft.CrossAxisAlignment.END,
+                    controls=[
+                        self.expression,
+                        self.result,
+                    ],
                 ),
                 self.func_panel,
                 self.converter_panel,
@@ -325,19 +332,23 @@ class CalculatorApp(ft.Container):
         val = self.get_current_number()
         if val is None:
             self.result.value = "Error"
+            self.expression.value = ""
             self.reset()
             self.update()
             return
 
         try:
+            disp_val = self.format_converted(val)
             res = apply_scientific_func(func_name, val)
             formatted = self.format_converted(res)
+            self.expression.value = f"{func_name}({disp_val})"
             self.result.value = formatted
             self.operand1 = float(formatted)
             self.new_operand = True
-            self.sub_info.value = f"{func_name}({self.format_converted(val)})"
+            self.sub_info.value = f"{func_name}({disp_val})"
         except (ValueError, OverflowError):
             self.result.value = "Error"
+            self.expression.value = ""
             self.reset()
 
         self.update_preview()
@@ -409,6 +420,7 @@ class CalculatorApp(ft.Container):
             return
         converted = convert_unit(val, cat, u_from, u_to)
         formatted = self.format_converted(converted)
+        self.expression.value = f"{self.format_converted(val)} {u_from} → {u_to}"
         self.result.value = formatted
         self.operand1 = float(formatted)
         self.operator = None
@@ -422,6 +434,7 @@ class CalculatorApp(ft.Container):
         print(f"Button clicked with data = {data}")
         if self.result.value == "Error" or data == "AC":
             self.result.value = "0"
+            self.expression.value = ""
             self.reset()
 
         elif data in ("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "."):
@@ -431,6 +444,13 @@ class CalculatorApp(ft.Container):
             else:
                 self.result.value = self.result.value + data
 
+            # 演算子選択後の2つ目の数値入力中なら「7 + 3」のように式を更新
+            if self.operator is not None:
+                op1_str = self.format_converted(self.operand1)
+                self.expression.value = f"{op1_str} {self.operator} {self.result.value}"
+            else:
+                self.expression.value = self.result.value
+
         elif data in ("+", "-", "*", "/"):
             current_val = float(self.result.value)
             if self.operator is not None and not self.new_operand:
@@ -438,33 +458,52 @@ class CalculatorApp(ft.Container):
                 self.result.value = str(calc_res)
                 if self.result.value == "Error":
                     self.operand1 = 0
+                    self.expression.value = ""
+                    self.operator = None
+                    self.new_operand = True
                 else:
                     self.operand1 = float(self.result.value)
+                    self.operator = data
+                    self.new_operand = True
+                    self.expression.value = f"{self.format_converted(self.operand1)} {data}"
             else:
                 self.operand1 = current_val
-            self.operator = data
-            self.new_operand = True
+                self.operator = data
+                self.new_operand = True
+                self.expression.value = f"{self.format_converted(self.operand1)} {data}"
 
         elif data in ("="):
             if self.operator is not None:
-                self.result.value = str(
-                    self.calculate(
-                        self.operand1, float(self.result.value), self.operator
-                    )
-                )
+                op1_str = self.format_converted(self.operand1)
+                op2_val = float(self.result.value)
+                op2_str = self.format_converted(op2_val)
+                calc_res = self.calculate(self.operand1, op2_val, self.operator)
+                if str(calc_res) == "Error":
+                    self.expression.value = f"{op1_str} {self.operator} {op2_str} ="
+                    self.result.value = "Error"
+                else:
+                    self.expression.value = f"{op1_str} {self.operator} {op2_str} ="
+                    self.result.value = str(calc_res)
             self.reset()
 
         elif data in ("%"):
-            self.result.value = str(float(self.result.value) / 100)
+            val = float(self.result.value)
+            self.expression.value = f"{self.format_converted(val)}%"
+            self.result.value = str(self.format_number(val / 100))
             self.reset()
 
         elif data in ("+/-"):
-            if float(self.result.value) > 0:
+            val = float(self.result.value)
+            if val > 0:
                 self.result.value = "-" + str(self.result.value)
-            elif float(self.result.value) < 0:
-                self.result.value = str(
-                    self.format_number(abs(float(self.result.value)))
+            elif val < 0:
+                self.result.value = str(self.format_number(abs(val)))
+            if self.operator is not None and not self.new_operand:
+                self.expression.value = (
+                    f"{self.format_converted(self.operand1)} {self.operator} {self.result.value}"
                 )
+            elif self.operator is None:
+                self.expression.value = self.result.value
 
         self.update_preview()
         self.update()
