@@ -1,4 +1,5 @@
 from dataclasses import field
+import math
 
 import flet as ft
 
@@ -12,6 +13,8 @@ UNIT_CATEGORIES = {
     "エネルギー": ["cal", "J"],
     "温度": ["℃", "K"],
 }
+
+SCIENTIFIC_BUTTONS = ["sin", "cos", "tan", "x²", "√x", "log", "ln"]
 
 
 def convert_unit(value: float, category: str, from_unit: str, to_unit: str) -> float:
@@ -47,6 +50,39 @@ def convert_unit(value: float, category: str, from_unit: str, to_unit: str) -> f
     raise ValueError(f"未対応の変換です: {category} ({from_unit} -> {to_unit})")
 
 
+def apply_scientific_func(func_name: str, x: float) -> float:
+    if func_name == "sin":
+        # 180度などの微小浮動小数点誤差を丸める
+        val = math.sin(math.radians(x))
+        return 0.0 if abs(val) < 1e-12 else val
+    if func_name == "cos":
+        # 90度などの微小浮動小数点誤差を丸める
+        val = math.cos(math.radians(x))
+        return 0.0 if abs(val) < 1e-12 else val
+    if func_name == "tan":
+        if abs((x - 90.0) % 180.0) < 1e-9:
+            raise ValueError("tan(90°) is undefined")
+        val = math.tan(math.radians(x))
+        if abs(val) > 1e12:
+            raise ValueError("tan overflow")
+        return 0.0 if abs(val) < 1e-12 else val
+    if func_name == "x²":
+        return x * x
+    if func_name == "√x":
+        if x < 0:
+            raise ValueError("sqrt of negative")
+        return math.sqrt(x)
+    if func_name == "log":
+        if x <= 0:
+            raise ValueError("log domain error")
+        return math.log10(x)
+    if func_name == "ln":
+        if x <= 0:
+            raise ValueError("ln domain error")
+        return math.log(x)
+    raise ValueError(f"Unknown function: {func_name}")
+
+
 @ft.control
 class CalcButton(ft.Button):
     expand: int = field(default_factory=lambda: 1)
@@ -71,16 +107,22 @@ class ExtraActionButton(CalcButton):
 
 
 @ft.control
+class SciButton(CalcButton):
+    bgcolor: ft.Colors = ft.Colors.TEAL_800
+    color: ft.Colors = ft.Colors.WHITE
+
+
+@ft.control
 class CalculatorApp(ft.Container):
     def init(self):
         self.reset()
-        self.width = 350
+        self.width = 360
         self.bgcolor = ft.Colors.BLACK
         self.border_radius = ft.BorderRadius.all(20)
         self.padding = 20
 
         self.sub_info = ft.Text(
-            value="モード: 通常",
+            value="モード: 通常 (deg)",
             color=ft.Colors.GREY_400,
             size=12,
         )
@@ -89,6 +131,34 @@ class CalculatorApp(ft.Container):
             color=ft.Colors.WHITE,
             size=28,
             weight=ft.FontWeight.BOLD,
+        )
+
+        # 関数パネル（三角関数・指数・対数：7ボタン）
+        self.func_panel = ft.Container(
+            visible=False,
+            bgcolor=ft.Colors.GREY_900,
+            border_radius=12,
+            padding=8,
+            content=ft.Column(
+                spacing=6,
+                controls=[
+                    ft.Row(
+                        controls=[
+                            SciButton(content="sin", on_click=self.sci_button_clicked),
+                            SciButton(content="cos", on_click=self.sci_button_clicked),
+                            SciButton(content="tan", on_click=self.sci_button_clicked),
+                            SciButton(content="x²", on_click=self.sci_button_clicked),
+                        ]
+                    ),
+                    ft.Row(
+                        controls=[
+                            SciButton(content="√x", on_click=self.sci_button_clicked),
+                            SciButton(content="log", on_click=self.sci_button_clicked),
+                            SciButton(content="ln", on_click=self.sci_button_clicked),
+                        ]
+                    ),
+                ],
+            ),
         )
 
         # 単位換算用コントロール
@@ -176,6 +246,12 @@ class CalculatorApp(ft.Container):
                 ft.Row(
                     controls=[
                         ft.Button(
+                            content="関数",
+                            on_click=self.toggle_func_panel,
+                            bgcolor=ft.Colors.TEAL_700,
+                            color=ft.Colors.WHITE,
+                        ),
+                        ft.Button(
                             content="単位換算",
                             on_click=self.toggle_converter_mode,
                             bgcolor=ft.Colors.BLUE_GREY_800,
@@ -189,6 +265,7 @@ class CalculatorApp(ft.Container):
                     controls=[self.result],
                     alignment=ft.MainAxisAlignment.END,
                 ),
+                self.func_panel,
                 self.converter_panel,
                 ft.Row(
                     controls=[
@@ -235,13 +312,44 @@ class CalculatorApp(ft.Container):
         )
         self.update_preview()
 
+    def toggle_func_panel(self, e):
+        self.func_panel.visible = not self.func_panel.visible
+        if self.func_panel.visible:
+            self.sub_info.value = "関数パネル表示 (deg)"
+        else:
+            self.sub_info.value = "モード: 通常 (deg)"
+        self.update()
+
+    def sci_button_clicked(self, e):
+        func_name = e.control.content
+        val = self.get_current_number()
+        if val is None:
+            self.result.value = "Error"
+            self.reset()
+            self.update()
+            return
+
+        try:
+            res = apply_scientific_func(func_name, val)
+            formatted = self.format_converted(res)
+            self.result.value = formatted
+            self.operand1 = float(formatted)
+            self.new_operand = True
+            self.sub_info.value = f"{func_name}({self.format_converted(val)})"
+        except (ValueError, OverflowError):
+            self.result.value = "Error"
+            self.reset()
+
+        self.update_preview()
+        self.update()
+
     def toggle_converter_mode(self, e):
         self.converter_panel.visible = not self.converter_panel.visible
         if self.converter_panel.visible:
             self.sub_info.value = "モード: 単位換算"
             self.update_preview()
         else:
-            self.sub_info.value = "モード: 通常"
+            self.sub_info.value = "モード: 通常 (deg)"
         self.update()
 
     def on_category_change(self, e):
@@ -274,7 +382,6 @@ class CalculatorApp(ft.Container):
             return None
 
     def format_converted(self, num: float) -> str:
-        # 浮動小数点の微小誤差を抑えつつ読みやすく整形
         rounded = round(num, 8)
         if abs(rounded - round(rounded)) < 1e-9:
             return str(int(round(rounded)))
