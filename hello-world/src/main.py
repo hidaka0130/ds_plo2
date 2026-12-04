@@ -539,6 +539,5 @@ def main(page: ft.Page):
     calc = CalculatorApp()
     page.add(calc)
 
-
 if __name__ == "__main__":
     ft.run(main)
